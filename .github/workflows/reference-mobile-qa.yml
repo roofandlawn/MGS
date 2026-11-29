@@ -5,6 +5,9 @@ on:
     branches:
       - feature/reference-library-v1
     paths:
+      - audit-outbox.js
+      - qa/audit-sync-preview.html
+      - scripts/verify-audit-sync-preview.py
       - reference.html
       - reference.js
       - reference-data.js
@@ -91,6 +94,9 @@ jobs:
 
       - name: Verify physical multi-page Area Alarm PDF print layout
         run: python scripts/verify-area-alarm-print-layout.py
+
+      - name: Verify staging audit synchronization preview at phone widths
+        run: python scripts/verify-audit-sync-preview.py
 
       - name: Run edition and navigation browser checks
         run: python scripts/verify-reference-mobile.py
