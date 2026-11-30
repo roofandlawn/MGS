@@ -6,6 +6,8 @@ on:
       - feature/reference-library-v1
     paths:
       - audit-outbox.js
+      - audit-form-staging.js
+      - scripts/verify-audit-form-staging.py
       - qa/audit-sync-preview.html
       - scripts/verify-audit-sync-preview.py
       - reference.html
@@ -97,6 +99,9 @@ jobs:
 
       - name: Verify staging audit synchronization preview at phone widths
         run: python scripts/verify-audit-sync-preview.py
+
+      - name: Verify main correction form staging queue
+        run: python scripts/verify-audit-form-staging.py
 
       - name: Run edition and navigation browser checks
         run: python scripts/verify-reference-mobile.py

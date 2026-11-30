@@ -1,4 +1,5 @@
-const storageKey = 'mgs-prototype-v3';
+const auditStaging = window.MGSAuditFormStaging;
+const storageKey = auditStaging.enabled ? 'mgs-audit-form-qa-v1' : 'mgs-prototype-v3';
 
 const SYSTEM_CATALOG = [
   { id: 'oxygen', label: 'Oxygen', note: 'Pressure gas', module: 'oxygen-manifold.html' },
@@ -69,7 +70,7 @@ function normalizeProject(project) {
 
 function loadState() {
   try {
-    for (const key of [storageKey, 'mgs-prototype-v2', 'mgs-prototype-v1']) {
+    for (const key of auditStaging.enabled ? [storageKey] : [storageKey, 'mgs-prototype-v2', 'mgs-prototype-v1']) {
       const saved = JSON.parse(localStorage.getItem(key));
       if (saved && Array.isArray(saved.projects)) {
         saved.projects = saved.projects.map((p, index) => normalizeProject({
@@ -111,13 +112,16 @@ function selectedProject() {
 }
 
 function save() {
+  let persisted = false;
   try {
     localStorage.setItem(storageKey, JSON.stringify(state));
+    persisted = true;
   } catch (error) {
     alert('This device has reached its browser storage limit. Delete one or more project photos, or use smaller images.');
     console.error(error);
   }
   render();
+  return persisted;
 }
 
 function escapeHtml(value) {
@@ -272,7 +276,7 @@ function renderAlarms() {
   $('#alarmReviewSummary').innerHTML = p
     ? MGSAreaAlarmReview.summaryMarkup(p.alarms, p.tests, areaAlarmReviewFilter) +
       MGSAreaAlarmReview.resolvedMarkup(p.alarms, p.tests) +
-      MGSProjectAudit.historyMarkup(p)
+      MGSProjectAudit.historyMarkup(p) + auditStaging.markup(p)
     : '<div class="empty">Select a project to review area alarms.</div>';
   if (!p) return alarmList.innerHTML = '<div class="empty">Select a project first.</div>';
   if (!p.alarms.length) return alarmList.innerHTML = '<div class="empty">No alarm records yet.</div>';
@@ -363,7 +367,7 @@ function renderReport() {
   const done = p.tasks.filter(t => t.done).length;
   report.innerHTML = `
     <div class="report-head"><div><p class="eyebrow">MGS</p><h1>Med Gas Project Report</h1></div><div class="report-date">Generated ${escapeHtml(new Date().toLocaleString())}</div></div>
-    <section class="report-summary"><h2>${escapeHtml(p.name)}</h2><p><strong>Facility:</strong> ${escapeHtml(p.facility || '—')}<br><strong>Location:</strong> ${escapeHtml(p.location || '—')}<br><strong>Created:</strong> ${escapeHtml(p.createdAt || '—')}<br><strong>NFPA 99 basis:</strong> ${escapeHtml(codeEditionLabel(p.codeBasis.edition))}<br><strong>Jurisdiction:</strong> ${escapeHtml(p.codeBasis.jurisdiction || 'Not recorded')}<br><strong>AHJ:</strong> ${escapeHtml(p.codeBasis.ahj || 'Not recorded')}${p.codeBasis.notes ? `<br><strong>Code basis notes:</strong> ${escapeHtml(p.codeBasis.notes)}` : ''}<br><em>Code basis is user-recorded, not verified adoption.</em></p><strong>Systems in scope:</strong>${reportSystemMarkup(p)}${p.notes ? `<p>${escapeHtml(p.notes)}</p>` : ''}</section>
+    <section class="report-summary">${auditStaging.enabled ? '<p><strong>SYNTHETIC QA — NOT A PROJECT RECORD</strong></p>' : ''}<h2>${escapeHtml(p.name)}</h2><p><strong>Facility:</strong> ${escapeHtml(p.facility || '—')}<br><strong>Location:</strong> ${escapeHtml(p.location || '—')}<br><strong>Created:</strong> ${escapeHtml(p.createdAt || '—')}<br><strong>NFPA 99 basis:</strong> ${escapeHtml(codeEditionLabel(p.codeBasis.edition))}<br><strong>Jurisdiction:</strong> ${escapeHtml(p.codeBasis.jurisdiction || 'Not recorded')}<br><strong>AHJ:</strong> ${escapeHtml(p.codeBasis.ahj || 'Not recorded')}${p.codeBasis.notes ? `<br><strong>Code basis notes:</strong> ${escapeHtml(p.codeBasis.notes)}` : ''}<br><em>Code basis is user-recorded, not verified adoption.</em></p><strong>Systems in scope:</strong>${reportSystemMarkup(p)}${p.notes ? `<p>${escapeHtml(p.notes)}</p>` : ''}</section>
     <section><h3>Checklist (${done}/${p.tasks.length} complete)</h3>${reportRows(p.tasks, t => [`${t.done ? '✓' : '○'} ${escapeHtml(t.text)}`])}</section>
     ${MGSAreaAlarmReview.reportMarkup(p.alarms, p.tests)}
     ${MGSAreaAlarmReview.resolvedReportMarkup(p.alarms, p.tests)}
@@ -590,6 +594,11 @@ $('#alarmReviewSummary').addEventListener('change', e => {
 });
 
 $('#alarmReviewSummary').addEventListener('click', e => {
+  if (e.target.closest('[data-audit-stage-retry]') && auditStaging.enabled) {
+    auditStaging.queueProject(selectedProject());
+    renderAlarms();
+    return;
+  }
   const correctionButton = e.target.closest('[data-review-panel][data-review-key]');
   if (correctionButton) {
     const p = selectedProject();
@@ -637,12 +646,24 @@ $('#areaAlarmCorrectionForm').addEventListener('submit', e => {
     });
     const newEntry = nextCorrections[key][nextCorrections[key].length - 1];
     const nextAudit = MGSProjectAudit.recordCorrection(p, alarm, key, newEntry);
+    if (auditStaging.enabled) auditStaging.tag(nextAudit[nextAudit.length - 1]);
     alarm.reviewCorrections = nextCorrections;
     p.auditLog = nextAudit;
   } catch (error) { return alert(error.message); }
+  if (auditStaging.enabled) {
+    // Persist the field note first. A failed queue write can then be retried
+    // with the same event ID, without adding another correction to the log.
+    if (!save()) {
+      state = loadState();
+      render();
+      return;
+    }
+    auditStaging.queueProject(selectedProject());
+    renderAlarms();
+  }
   $('#areaAlarmCorrectionDialog').close();
   form.reset();
-  save();
+  if (!auditStaging.enabled) save();
 });
 
 alarmList.addEventListener('click', e => {
