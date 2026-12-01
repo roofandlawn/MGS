@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { makeAuditOutbox } = require('../audit-outbox.js');
+const { makeAuditStagingTransport } = require('../audit-staging-transport.js');
 
 const cwd = process.env.MGS_QA_WORKDIR;
 if (!cwd || process.env.MGS_DISPOSABLE_QA !== '1') throw Error('Disposable QA stack required.');
@@ -51,7 +52,7 @@ async function account(role) {
   assert.equal(session.user.id,user.id);
   assert.match(user.id,/^[0-9a-f-]{36}$/i);
   assert.ok(session.access_token);
-  return {id:user.id,token:session.access_token};
+  return {id:user.id,token:session.access_token,expiresAt:session.expires_at};
 }
 class MemoryStorage {
   constructor(){this.items=new Map();}
@@ -87,19 +88,43 @@ async function main(){
 
   const storage=new MemoryStorage();
   let loseResponse=true;
-  const outbox=makeAuditOutbox({storage,getUserId:async()=>editor.id,newId:randomUUID,rpc:async(name,body)=>{
-    assert.equal(name,'mgs_append_alarm_correction');
-    const response=await rpc(editor,body);
-    if(loseResponse){receipt(response);loseResponse=false;throw Error('Simulated response lost after server commit');}
-    return response.ok?{data:response.data}:{error:response.data};
-  }});
+  let active=editor, switchAfterAuth=false, rpcCalls=0;
+  const options={enabled:true,apiUrl:api.origin,anonKey:anon,projectId:project,alarmId:alarm,actorId:editor.id,
+    getSession:async()=>({user:{id:active.id},access_token:active.token,expires_at:active.expiresAt}),
+    fetchImpl:async(url,init)=>{
+      assert.equal(new URL(url).origin,api.origin);
+      assert.equal(init.headers.Authorization,'Bearer '+editor.token);
+      assert.equal(init.redirect,'error');
+      const result=await fetch(url,init);
+      if(url.endsWith('/auth/v1/user') && switchAfterAuth) active=owner;
+      if(url.endsWith('/rpc/mgs_append_alarm_correction')){
+        rpcCalls++;
+        if(loseResponse){assert.ok(result.ok);await result.json();loseResponse=false;throw Error('Simulated response lost after server commit');}
+      }
+      return result;
+    }};
+  assert.throws(()=>makeAuditStagingTransport({...options,enabled:false}),/disabled/);
+  assert.throws(()=>makeAuditStagingTransport({...options,apiUrl:'https://example.com'}),/loopback/);
+  assert.throws(()=>makeAuditStagingTransport({...options,anonKey:admin}),/anon key/);
+  const transport=makeAuditStagingTransport(options);
+  await assert.rejects(transport.rpc('other_rpc',params),/synthetic alarm/);
+  await assert.rejects(transport.rpc('mgs_append_alarm_correction',{...params,p_alarm_id:otherAlarm}),/synthetic alarm/);
+  const outbox=makeAuditOutbox({storage,newId:randomUUID,...transport});
   const event=outbox.stage({ownerUserId:editor.id,projectId:project,alarmId:alarm,issueKey:'qa:oxygen',note:'Offline replay QA',recheckStatus:'rechecked'});
   outbox.queue(editor.id,project,event);
+  active=owner;
+  await assert.rejects(outbox.syncOne(editor.id,project,event),/original synthetic account/);
+  active=editor;switchAfterAuth=true;
+  await assert.rejects(outbox.syncOne(editor.id,project,event),/original synthetic account|Session changed/);
+  assert.equal(rpcCalls,0);
+  switchAfterAuth=false;active=editor;
   await assert.rejects(outbox.syncOne(editor.id,project,event),/Simulated response lost/);
   assert.equal(outbox.inspect(editor.id,project,event).status,'awaiting-synchronization');
   const synced=await outbox.syncOne(editor.id,project,event);
   assert.equal(synced.status,'server-confirmed');assert.equal(synced.receipt.actor_user_id,editor.id);
   assert.equal(ok(await read(owner),'owner history').length,2);
+  assert.equal(rpcCalls,2);
+  console.log('PASS: session-pinned staging transport, scope guard and account-switch rejection');
   console.log('PASS: real RPC through outbox, lost response and exactly one saved event');
 
   const concurrent={...params,p_event_id:randomUUID()};
