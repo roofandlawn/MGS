@@ -1,0 +1,39 @@
+name: Phone beta package QA
+on:
+  push:
+    branches: [feature/reference-library-v1]
+    paths:
+      - '**.html'
+      - '**.css'
+      - '**.js'
+      - 'scripts/build-phone-beta.py'
+      - '.github/workflows/phone-beta-package.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build synthetic-data bundle (no deployment)
+        run: python3 scripts/build-phone-beta.py "$RUNNER_TEMP/mgs-phone-beta"
+      - name: Check package boundaries
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "mgs-phone-beta"
+          for name in ("beta-start.html", "index.html", "reference.html", "system-path.html", "testing.html", "_headers", "beta-local-guard.js"):
+              assert (root / name).is_file(), name
+          for page in root.rglob("*.html"):
+              text = page.read_text()
+              assert "connect-src 'none'" in text, page
+              assert '/beta-local-guard.js' in text, page
+          guard = (root / "beta-local-guard.js").read_text()
+          assert "enabled: false" in guard
+          assert "connect-src 'none'" in (root / "_headers").read_text()
+          assert not any(p.name in {".git", "supabase", ".env", "qa", "scripts"} for p in root.rglob("*"))
+          print("Package structure and static guard assertions passed.")
+          PY
