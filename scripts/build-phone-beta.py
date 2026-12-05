@@ -17,6 +17,8 @@ ENTRY = (
     "oxygen-manifold.html", "medical-air.html", "vacuum-source.html",
     "wagd-source.html", "nitrous-manifold.html", "support-gases.html",
     "sync-validation-ui.css",
+    # Loaded dynamically by scope-field-evidence-live.js, not HTML src tags.
+    "structured-system-records.js", "canonical-system-records.js",
 )
 CSP = ("default-src 'self'; connect-src 'none'; script-src 'self'; "
        "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
