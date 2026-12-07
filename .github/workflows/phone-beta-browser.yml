@@ -34,6 +34,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import functools
+          import json
           import os
           import threading
           from pathlib import Path
@@ -95,7 +96,54 @@ jobs:
                               assert "connect-src 'none'" in response.headers.get("content-security-policy", ""), name
                               expect(page.get_by_role("note").filter(has_text="MGS PHONE BETA")).to_be_visible()
                               assert page.evaluate("window.MGS_SUPABASE_CONFIG.enabled === false"), name
-                              assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), (name, width)
+                              # Preserve the overflow gate; report actual layout geometry
+                              # when it fails rather than guessing which CSS rule is at fault.
+                              if not page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"):
+                                  geometry = page.evaluate("""() => {
+                                    const root = document.documentElement;
+                                    const limit = window.innerWidth;
+                                    const identify = el => el.tagName.toLowerCase() +
+                                      (el.id ? '#' + el.id : '') +
+                                      Array.from(el.classList).map(c => '.' + c).join('');
+                                    const round = n => Math.round(n * 10) / 10;
+                                    const candidates = [];
+                                    for (const el of document.body.querySelectorAll('*')) {
+                                      const rect = el.getBoundingClientRect();
+                                      if (!rect.width || !rect.height) continue;
+                                      const style = getComputedStyle(el);
+                                      const outer = Math.max(rect.right - limit, -rect.left, 0);
+                                      const inner = el.scrollWidth - el.clientWidth;
+                                      if (outer <= 1 && (inner <= 1 || style.overflowX !== 'visible')) continue;
+                                      let clipAncestor = null;
+                                      for (let p = el.parentElement; p && p !== root; p = p.parentElement) {
+                                        if (['auto','scroll','hidden','clip'].includes(getComputedStyle(p).overflowX)) {
+                                          clipAncestor = identify(p);
+                                          break;
+                                        }
+                                      }
+                                      candidates.push({
+                                        node: identify(el), parent: identify(el.parentElement),
+                                        left: round(rect.left), right: round(rect.right),
+                                        width: round(rect.width), scroll: el.scrollWidth,
+                                        client: el.clientWidth, outer: round(outer), inner,
+                                        display: style.display, minWidth: style.minWidth,
+                                        cssWidth: style.width, maxWidth: style.maxWidth,
+                                        overflowX: style.overflowX, whiteSpace: style.whiteSpace,
+                                        grid: style.gridTemplateColumns, clipAncestor
+                                      });
+                                    }
+                                    candidates.sort((a,b) =>
+                                      Number(!!a.clipAncestor) - Number(!!b.clipAncestor) ||
+                                      Math.max(b.outer,b.inner) - Math.max(a.outer,a.inner));
+                                    return {innerWidth: limit, rootClient: root.clientWidth,
+                                      rootScroll: root.scrollWidth, bodyScroll: document.body.scrollWidth,
+                                      visualWidth: window.visualViewport?.width ?? null,
+                                      visualScale: window.visualViewport?.scale ?? null,
+                                      candidates: candidates.slice(0, 35)};
+                                  }""")
+                                  print(f"OVERFLOW {os.environ['MGS_BROWSER']} {name} {width}px", flush=True)
+                                  print(json.dumps(geometry, indent=2), flush=True)
+                                  raise AssertionError((name, width, "horizontal overflow"))
                           try:
                               for name in pages:
                                   visit(name)
