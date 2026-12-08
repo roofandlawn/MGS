@@ -32,6 +32,29 @@
     min-width: 0;
     max-width: 100%;
     min-height: 44px;
+    box-sizing: border-box;
+    /* WebKit's native menulist can paint a long selected option beyond its
+       constrained border box. Retain the native select and its picker, but
+       control the closed presentation and reserve room for the arrow. */
+    -webkit-appearance: none;
+    appearance: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-right: 34px;
+    background-image: linear-gradient(45deg, transparent 50%, #475569 50%),
+      linear-gradient(135deg, #475569 50%, transparent 50%);
+    background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+  }
+  .testing-shell .project-link-controls select:disabled {
+    opacity: 1;
+    color: #64748b;
+  }
+  .testing-shell .project-save-status {
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   .testing-shell .test-card {
     min-width: 0;
