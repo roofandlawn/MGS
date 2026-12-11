@@ -81,3 +81,46 @@
 .alarm-evidence{margin:5px 0 14px;padding-left:23px;font-size:.88rem;line-height:1.5}
 .alarm-evidence li{margin-bottom:7px}
 .alarm-interface .alarm-no-wiring{color:#68430f;background:#fff4db;border-left:4px solid #976019;border-radius:6px;padding:10px 12px;margin:12px 0 0}
+
+/* Source-system mobile grid guard (2026-12-11).
+   WebKit reported a 313px intrinsic air track in a 284px container.
+   Air, vacuum and WAGD use the same source-card layout; keep content visible
+   and allow each track and grid item to shrink instead of clipping the page. */
+:is(.air-shell,.vacuum-shell,.wagd-shell) :is(.air-layout,.vacuum-layout,.wagd-layout) > .panel {
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  :is(.air-shell,.vacuum-shell,.wagd-shell) :is(.air-layout,.vacuum-layout,.wagd-layout,.option-grid) {
+    grid-template-columns: minmax(0,1fr);
+  }
+  :is(.air-shell,.vacuum-shell,.wagd-shell) :is(.air-node,.vacuum-node,.wagd-node,.source-option,.air-detail,.vacuum-detail,.wagd-detail) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  :is(.air-panel,.vacuum-panel,.wagd-panel,.wagd-shell .source-options) .panel-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  :is(.air-panel,.vacuum-panel,.wagd-panel,.wagd-shell .source-options) .panel-head > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  :is(.air-shell,.vacuum-shell,.wagd-shell) .path-note {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 760px) {
+  :is(.air-shell,.vacuum-shell,.wagd-shell) :is(.air-diagram,.vacuum-diagram,.wagd-diagram,.air-step,.vacuum-step,.wagd-step,.reference-detail-head,.section-list,.section-list div) {
+    grid-template-columns: minmax(0,1fr);
+    min-width: 0;
+  }
+  :is(.air-shell,.vacuum-shell,.wagd-shell) :is(.air-node,.vacuum-node,.wagd-node,.source-option) {
+    min-height: 44px;
+  }
+  :is(.air-shell,.vacuum-shell,.wagd-shell) .verified-badge {
+    white-space: normal;
+    max-width: 100%;
+  }
+}
