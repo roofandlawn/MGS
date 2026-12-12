@@ -17,7 +17,8 @@ ENTRY = (
     "oxygen-manifold.html", "medical-air.html", "vacuum-source.html",
     "wagd-source.html", "nitrous-manifold.html", "support-gases.html",
     "sync-validation-ui.css",
-    # Loaded dynamically by scope-field-evidence-live.js, not HTML src tags.
+    # Loaded dynamically by scope-field-evidence-live.js, not HTML src/href tags.
+    "structured-system-records.css",
     "structured-system-records.js", "canonical-system-records.js",
 )
 CSP = ("default-src 'self'; connect-src 'none'; script-src 'self'; "
