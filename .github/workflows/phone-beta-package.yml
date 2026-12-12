@@ -27,6 +27,10 @@ jobs:
           root = Path(os.environ["RUNNER_TEMP"]) / "mgs-phone-beta"
           for name in ("beta-start.html", "index.html", "reference.html", "system-path.html", "testing.html", "_headers", "beta-local-guard.js"):
               assert (root / name).is_file(), name
+          # Dynamic assets bypass the HTML dependency walker.
+          for name in ("structured-system-records.css", "structured-system-records.js", "canonical-system-records.js"):
+              assert (root / name).is_file(), f"Missing dynamic asset: {name}"
+              assert (root / name).read_bytes() == Path(name).read_bytes(), f"Incorrect dynamic asset: {name}"
           for page in root.rglob("*.html"):
               text = page.read_text()
               assert "connect-src 'none'" in text, page
