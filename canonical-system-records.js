@@ -363,8 +363,9 @@
   const originalSave = save;
   save = function canonicalSystemSave() {
     ensureCanonicalCollections();
-    originalSave();
+    const persisted = originalSave();
     decorateCanonicalTags();
+    return persisted;
   };
 
   ensureCanonicalCollections();
