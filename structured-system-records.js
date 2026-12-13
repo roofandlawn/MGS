@@ -463,8 +463,9 @@
 
   const originalSave = save;
   save = function structuredSave() {
-    originalSave();
+    const persisted = originalSave();
     renderStructuredRecords();
+    return persisted;
   };
 
   const originalRenderReport = renderReport;
