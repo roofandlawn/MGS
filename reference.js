@@ -17,6 +17,15 @@ function sectionIndex(component) {
   return editionMap.indexFor(component, editionStatus, library.edition);
 }
 
+// Desk review (2026-12-16) recorded findings, not qualified acceptance.
+function technicalReview(component) {
+  return ['zone-valve', 'area-alarm'].includes(component.id)
+    ? { label: 'Desk review only — technical approval pending',
+        explanation: 'Preliminary findings are documented. Edition-specific requirements, sensing arrangements and diagrams still need qualified review.' }
+    : { label: 'Technical review pending',
+        explanation: 'This component is listed in the first-release audit register; its technical claims and section locations have not been independently approved.' };
+}
+
 function showEditionStatus() {
   const { project, status } = editionStatus;
   const banner = document.querySelector('#projectEditionStatus');
@@ -30,14 +39,14 @@ function showEditionStatus() {
     heading.textContent = 'Recorded project edition matches 2024 reference';
     description.textContent = '“' + project.name + '” lists NFPA 99-2024. User selection does not confirm adoption or amendments; verify with the licensed code and AHJ.';
   } else if (status === 'mismatch') {
-    heading.textContent = 'Project edition differs — showing reviewed 2018 headings where available';
+    heading.textContent = 'Project edition differs — showing corroborated 2018 headings where available';
     description.textContent = '“' + project.name + '” lists NFPA 99-' + project.edition + '. Only individually corroborated 2018 section headings appear; all other 2024 references remain hidden. Compare the actual code text and AHJ amendments.';
   } else if (status === 'other') {
-    heading.textContent = 'Different project edition — 2024 references only';
-    description.textContent = '“' + project.name + '” lists another edition. Confirm that edition and its amendments before relying on section numbers.';
+    heading.textContent = 'Different project edition — section mapping unavailable';
+    description.textContent = '“' + project.name + '” lists another edition. Project-specific section numbers and placement diagrams are hidden. Confirm the adopted edition and its amendments.';
   } else {
-    heading.textContent = 'Project edition not confirmed — 2024 references only';
-    description.textContent = '“' + project.name + '” has no confirmed code edition. Verify the applicable edition before using these section locations.';
+    heading.textContent = 'Project edition not confirmed — section mapping unavailable';
+    description.textContent = '“' + project.name + '” has no confirmed code edition. Project-specific section numbers and placement diagrams are hidden until the applicable edition is recorded.';
   }
 }
 
@@ -120,7 +129,7 @@ function renderList() {
         <span class="reference-row-top"><strong>${escapeHtml(component.name)}</strong><small>${escapeHtml(component.group)}</small></span>
         <span>${index.sections.length
           ? escapeHtml(index.sections.map(section => `NFPA 99-${index.edition} §${section}`).join(' · '))
-          : 'Section mapping pending for this project edition'}</span>
+          : 'Section mapping pending for this project edition'} · Technical review pending</span>
       </button>
     `;
   }).join('');
@@ -164,7 +173,7 @@ function renderSensorPlacement(componentId) {
   return `
     <section class="reference-section sensor-guide">
       <h3>Area alarm sensor placement — NFPA 99-${escapeHtml(guide.edition)} concept</h3>
-      <p class="sensor-caution">Educational source-to-patient sequence only, not a design drawing or acceptance checklist. Source-side sensing in anesthetizing locations is edition-specific. Follow approved plans, the adopted licensed edition and AHJ.</p>
+      <p class="sensor-caution">Educational source-to-patient sequence only — technical review pending. Not a design drawing or acceptance checklist. Source-side sensing in anesthetizing locations is edition-specific. Follow approved plans, the adopted licensed edition and AHJ.</p>
       ${guide.generalOnly ? '<p class="sensor-general">No active project — general 2024 learning only.</p>' : ''}
       ${routes}
       <div class="topology-host" data-topology-host></div>
@@ -180,12 +189,19 @@ function renderDetail() {
     return;
   }
   const index = sectionIndex(component);
+  const review = technicalReview(component);
 
   detailEl.innerHTML = `
     <div class="reference-detail-head">
       <div><p class="eyebrow">${escapeHtml(component.group)}</p><h2>${escapeHtml(component.name)}</h2></div>
-      <span class="verified-badge">${escapeHtml(index.state === 'corroborated-heading' ? '2018 heading locator' : index.sections.length ? '2024 section index only' : 'Mapping pending')}</span>
+      <span class="tag reference-locator-status">${escapeHtml(index.state === 'corroborated-heading' ? '2018 heading locator' : index.sections.length ? '2024 section index only' : 'Mapping pending')}</span>
     </div>
+
+    <section class="reference-section" data-technical-review>
+      <h3>${escapeHtml(review.label)}</h3>
+      <p>${escapeHtml(review.explanation)} Educational reference only; not installation approval, a verified code interpretation, or authorization to operate a system.</p>
+      <p><a href="https://www.nfpa.org/codes-and-standards/nfpa-99-standard-development/99" target="_blank" rel="noopener noreferrer">Open official NFPA 99 edition selector</a> — choose the adopted edition and check applicable amendments.</p>
+    </section>
 
     <section class="reference-section">
       <h3>What it is</h3>

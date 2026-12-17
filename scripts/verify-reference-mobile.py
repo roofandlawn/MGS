@@ -65,6 +65,14 @@ def main():
                           f'{width}: general 2024 index should be visible without an active project')
                     checks += 1
 
+                    # Every base component row must disclose pending technical review.
+                    rows = page.locator('#referenceList .reference-row').all_inner_texts()
+                    check(bool(rows) and all('Technical review pending' in row for row in rows),
+                          f'{width}: missing pending review disclosure in component list')
+                    check('Technical review pending' in page.locator('[data-technical-review]').inner_text(),
+                          f'{width}: initial component review disclosure missing')
+                    checks += 2
+
                     for edition, state_class in (
                         ("2018", "is-mismatch"),
                         ("2024", "is-match"),
@@ -89,6 +97,15 @@ def main():
                         ), f"{width}: incorrect banner for {edition}")
                         checks += 1
                         page.locator('[data-reference-id="zone-valve"]').click()
+                        review = page.locator('[data-technical-review]')
+                        check('Desk review only — technical approval pending' in review.inner_text(),
+                              f'{width}: zone valve status overstates review for {edition}')
+                        check('nfpa.org/codes-and-standards/nfpa-99-standard-development/99' in
+                              review.get_by_role('link').get_attribute('href'),
+                              f'{width}: official edition selector missing')
+                        check(page.locator('.reference-detail-head .verified-badge').count() == 0,
+                              f'{width}: green verified badge still used for locator')
+                        checks += 3
                         drawing = page.locator('[data-topology-host] .topology-svg')
                         if edition in ('2018', '2024'):
                             check(drawing.count() == 1,
@@ -120,6 +137,10 @@ def main():
                             checks += 1
                         # Manufacturer wiring evidence is separate from NFPA placement guidance.
                         page.locator('[data-reference-id="area-alarm"]').click()
+                        check('Desk review only — technical approval pending' in
+                              page.locator('[data-technical-review]').inner_text(),
+                              f'{width}: area alarm review status missing for {edition}')
+                        checks += 1
                         alarm_panel = page.locator('[data-alarm-interface-host] .alarm-interface')
                         check(alarm_panel.count() == 1,
                               f'{width}: area alarm manufacturer reference missing for {edition}')
@@ -144,6 +165,11 @@ def main():
                         check(page.locator('[data-alarm-interface-host]').count() == 0,
                               f'{width}: manufacturer panel appeared on wrong component')
                         checks += 1
+                        if edition in ('other', 'unconfirmed'):
+                            check('section mapping unavailable' in
+                                  page.locator('#projectEditionHeading').inner_text(),
+                                  f'{width}: banner implies a fallback edition')
+                            checks += 1
                         if edition == '2018':
                             list_text = page.locator('#referenceList').inner_text()
                             check('NFPA 99-2018 §5.1.4.6' in list_text,
@@ -154,7 +180,7 @@ def main():
                                   f'{width}: 2024 section leaked into 2018 list')
                             checks += 3
                             page.locator('[data-reference-id="zone-valve"]').click()
-                            check('2018 heading locator' in page.locator('.verified-badge').inner_text(),
+                            check('2018 heading locator' in page.locator('.reference-locator-status').inner_text(),
                                   f'{width}: 2018 locator detail badge missing')
                             check('§ 5.1.4.6' in page.locator('.code-links').inner_text(),
                                   f'{width}: 2018 zone section detail missing')
