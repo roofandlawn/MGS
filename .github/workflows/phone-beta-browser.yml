@@ -1,0 +1,207 @@
+name: Phone beta browser QA
+on:
+  push:
+    branches: [feature/reference-library-v1]
+    paths:
+      - '**.html'
+      - '**.css'
+      - '**.js'
+      - 'scripts/build-phone-beta.py'
+      - '.github/workflows/phone-beta-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    # Playwright 1.56 predates Ubuntu 26.04 support; pin the runner OS.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    env:
+      MGS_BROWSER: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install browser test dependencies
+        run: |
+          python3 -m pip install playwright==1.56.0
+          python3 -m playwright install --with-deps "$MGS_BROWSER"
+      - name: Build isolated beta
+        run: python3 scripts/build-phone-beta.py "$RUNNER_TEMP/mgs-phone-beta"
+      - name: Exercise packaged routes, local records and connection guard
+        run: |
+          python3 - <<'PY'
+          import functools
+          import json
+          import os
+          import threading
+          from pathlib import Path
+          from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+          from urllib.parse import urlsplit
+          from playwright.sync_api import sync_playwright, expect
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "mgs-phone-beta"
+          headers = []
+          for line in (root / "_headers").read_text().splitlines():
+              if line.startswith("  "):
+                  name, value = line.strip().split(":", 1)
+                  headers.append((name, value.strip()))
+          hits = []
+          class Handler(SimpleHTTPRequestHandler):
+              def end_headers(self):
+                  for name, value in headers:
+                      self.send_header(name, value)
+                  super().end_headers()
+              def do_GET(self):
+                  hits.append(self.path)
+                  super().do_GET()
+              def log_message(self, *args):
+                  pass
+
+          server = ThreadingHTTPServer(("127.0.0.1", 0),
+              functools.partial(Handler, directory=str(root)))
+          thread = threading.Thread(target=server.serve_forever, daemon=True)
+          thread.start()
+          origin = f"http://127.0.0.1:{server.server_port}"
+          pages = ["beta-start.html", "reference.html", "system-path.html",
+                   "testing.html", "index.html", "oxygen-manifold.html",
+                   "medical-air.html", "vacuum-source.html", "wagd-source.html",
+                   "nitrous-manifold.html", "support-gases.html", "handoff-summary.html"]
+          try:
+              with sync_playwright() as p:
+                  browser = getattr(p, os.environ["MGS_BROWSER"]).launch()
+                  try:
+                      for width in (320, 390):
+                          ctx = browser.new_context(viewport={"width": width, "height": 844},
+                              is_mobile=True, has_touch=True, service_workers="block")
+                          errors, unexpected, failed = [], [], []
+                          def guard(route):
+                              u = urlsplit(route.request.url)
+                              if (u.scheme + "://" + u.netloc == origin
+                                      and route.request.method == "GET"):
+                                  route.continue_()
+                              else:
+                                  unexpected.append(route.request.url)
+                                  route.abort()
+                          ctx.route("**/*", guard)
+                          ctx.add_init_script("window.print = () => { window.__printed = true; };")
+                          page = ctx.new_page()
+                          page.on("pageerror", lambda e: errors.append(str(e)))
+                          page.on("response", lambda r: failed.append(r.url) if r.status >= 400 else None)
+                          def visit(name):
+                              response = page.goto(origin + "/" + name, wait_until="load")
+                              assert response and response.ok, name
+                              assert "connect-src 'none'" in response.headers.get("content-security-policy", ""), name
+                              expect(page.get_by_role("note").filter(has_text="MGS PHONE BETA")).to_be_visible()
+                              assert page.evaluate("window.MGS_SUPABASE_CONFIG.enabled === false"), name
+                              # Preserve the overflow gate; report actual layout geometry
+                              # when it fails rather than guessing which CSS rule is at fault.
+                              if not page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"):
+                                  geometry = page.evaluate("""() => {
+                                    const root = document.documentElement;
+                                    const limit = window.innerWidth;
+                                    const identify = el => el.tagName.toLowerCase() +
+                                      (el.id ? '#' + el.id : '') +
+                                      Array.from(el.classList).map(c => '.' + c).join('');
+                                    const round = n => Math.round(n * 10) / 10;
+                                    const candidates = [];
+                                    for (const el of document.body.querySelectorAll('*')) {
+                                      const rect = el.getBoundingClientRect();
+                                      if (!rect.width || !rect.height) continue;
+                                      const style = getComputedStyle(el);
+                                      const outer = Math.max(rect.right - limit, -rect.left, 0);
+                                      const inner = el.scrollWidth - el.clientWidth;
+                                      if (outer <= 1 && (inner <= 1 || style.overflowX !== 'visible')) continue;
+                                      let clipAncestor = null;
+                                      for (let p = el.parentElement; p && p !== root; p = p.parentElement) {
+                                        if (['auto','scroll','hidden','clip'].includes(getComputedStyle(p).overflowX)) {
+                                          clipAncestor = identify(p);
+                                          break;
+                                        }
+                                      }
+                                      candidates.push({
+                                        node: identify(el), parent: identify(el.parentElement),
+                                        left: round(rect.left), right: round(rect.right),
+                                        width: round(rect.width), scroll: el.scrollWidth,
+                                        client: el.clientWidth, outer: round(outer), inner,
+                                        display: style.display, minWidth: style.minWidth,
+                                        cssWidth: style.width, maxWidth: style.maxWidth,
+                                        overflowX: style.overflowX, whiteSpace: style.whiteSpace,
+                                        grid: style.gridTemplateColumns, clipAncestor
+                                      });
+                                    }
+                                    candidates.sort((a,b) =>
+                                      Number(!!a.clipAncestor) - Number(!!b.clipAncestor) ||
+                                      Math.max(b.outer,b.inner) - Math.max(a.outer,a.inner));
+                                    return {innerWidth: limit, rootClient: root.clientWidth,
+                                      rootScroll: root.scrollWidth, bodyScroll: document.body.scrollWidth,
+                                      visualWidth: window.visualViewport?.width ?? null,
+                                      visualScale: window.visualViewport?.scale ?? null,
+                                      candidates: candidates.slice(0, 35)};
+                                  }""")
+                                  print(f"OVERFLOW {os.environ['MGS_BROWSER']} {name} {width}px", flush=True)
+                                  print(json.dumps(geometry, indent=2), flush=True)
+                                  raise AssertionError((name, width, "horizontal overflow"))
+                          try:
+                              for name in pages:
+                                  visit(name)
+                              visit("beta-start.html")
+                              page.get_by_role("link", name="Code reference / learning").click()
+                              expect(page.locator("#referenceList [data-reference-id]").first).to_be_visible()
+                              page.locator("#referenceSearch").fill("area alarm")
+                              page.locator("#referenceList [data-reference-id]").first.click()
+                              expect(page.locator("#referenceDetail")).to_contain_text("Area Alarm", ignore_case=True)
+                              visit("system-path.html")
+                              page.locator("#pathDiagram [data-component-id]").first.click()
+                              expect(page.locator("#pathDetail .detail-empty")).to_have_count(0)
+                              visit("testing.html")
+                              page.locator(".test-card").first.click()
+                              expect(page.locator("#testDetail")).to_contain_text("Standing Pressure", ignore_case=True)
+                              visit("index.html")
+                              page.locator("#newProjectBtn").click()
+                              page.locator('#projectForm [name="name"]').fill("Synthetic Phone QA")
+                              page.locator('#projectForm [name="codeEdition"]').select_option("2024")
+                              page.get_by_role("button", name="Save project").click()
+                              expect(page.locator("#selectedTitle")).to_contain_text("Synthetic Phone QA")
+                              page.locator('[data-tab="alarms"]').click()
+                              page.locator("#addAlarmBtn").click()
+                              page.locator('#alarmForm [name="type"]').select_option("Area alarm")
+                              page.locator('#alarmForm [name="location"]').fill("Fictional Room 101")
+                              page.get_by_role("button", name="Save alarm").click()
+                              expect(page.locator("#alarmList")).to_contain_text("Fictional Room 101")
+                              page.reload(wait_until="load")
+                              expect(page.locator("#selectedTitle")).to_contain_text("Synthetic Phone QA")
+                              page.locator('[data-tab="alarms"]').click()
+                              expect(page.locator("#alarmList")).to_contain_text("Fictional Room 101")
+                              page.locator("#printReportBtn").click()
+                              assert page.evaluate("window.__printed === true")
+                              expect(page.locator("#report")).to_contain_text("Synthetic Phone QA")
+                              # Same-origin connection probe has no side effects. A route
+                              # abort alone is not enough: require the actual CSP event.
+                              blocked = page.evaluate("""async () => {
+                                const seen = new Promise(resolve => {
+                                  document.addEventListener('securitypolicyviolation', e => {
+                                    if (e.effectiveDirective === 'connect-src') resolve(true);
+                                  }, {once: true});
+                                  setTimeout(() => resolve(false), 2000);
+                                });
+                                try { await fetch('/__mgs_csp_probe__'); } catch (_) {}
+                                return await seen;
+                              }""")
+                              assert blocked, "Browser did not enforce connect-src"
+                              assert not any("__mgs_csp_probe__" in h for h in hits), "Probe reached server"
+                              assert not errors, errors
+                              assert not unexpected, unexpected
+                              assert not failed, failed
+                              print(f"{os.environ['MGS_BROWSER']} {width}px: packaged beta smoke checks passed")
+                          finally:
+                              ctx.close()
+                  finally:
+                      browser.close()
+          finally:
+              server.shutdown()
+              server.server_close()
+              thread.join(timeout=2)
+          PY
