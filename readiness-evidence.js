@@ -8,8 +8,6 @@
     documentationReady:'Verifier documentation'
   };
 
-  const timers=new Map();
-
   function selected(){
     return typeof selectedProject==='function'?selectedProject():null;
   }
@@ -90,7 +88,7 @@
       panel.addEventListener('input',event=>{
         const field=event.target.closest('[data-evidence-field]');
         if(!field) return;
-        scheduleSave(key,field.dataset.evidenceField,field.value,wrapper);
+        saveEvidence(key,field.dataset.evidenceField,field.value,wrapper);
       });
 
       panel.addEventListener('change',event=>{
@@ -103,31 +101,44 @@
         const project=selected();
         if(!project) return;
         if(!confirm(`Clear saved evidence for ${evidenceLabels[key]||'this handoff item'}?`)) return;
-        project.verifierEvidence=project.verifierEvidence||{};
-        project.verifierEvidence[key]=blankEvidence();
-        project.verifierEvidence[key].updatedAt=new Date().toISOString();
-        if(typeof saveProjectState==='function') saveProjectState('Evidence cleared');
+        const record=blankEvidence();
+        record.updatedAt=new Date().toISOString();
+        const persisted=persistEvidence(project,key,record,'Evidence cleared');
         renderEvidence();
+        if(!persisted) showFailure(wrapper);
       });
     });
   }
 
-  function scheduleSave(key,field,value,wrapper){
-    const timerKey=`${key}:${field}`;
-    clearTimeout(timers.get(timerKey));
-    wrapper.querySelector('.evidence-save-state').textContent='Saving…';
-    timers.set(timerKey,setTimeout(()=>saveEvidence(key,field,value,wrapper),350));
+  // Save synchronously against the project selected when the input event occurs.
+  // A deferred callback must never resolve the currently selected project later.
+  function persistEvidence(project,key,record,message){
+    const previous=project.verifierEvidence;
+    project.verifierEvidence={...previous,[key]:record};
+    if(typeof saveProjectState==='function'&&saveProjectState(message)===true) return true;
+    if(previous===undefined) delete project.verifierEvidence;
+    else project.verifierEvidence=previous;
+    return false;
+  }
+
+  function showFailure(wrapper){
+    wrapper.querySelector('.evidence-save-state').textContent='Not saved — previous saved value restored. Retry.';
   }
 
   function saveEvidence(key,field,value,wrapper){
     const project=selected();
-    if(!project) return;
-    project.verifierEvidence=project.verifierEvidence||{};
-    const record=normalizeEvidence(project,key);
-    record[field]=value;
-    record.updatedAt=new Date().toISOString();
-    project.verifierEvidence[key]=record;
-    if(typeof saveProjectState==='function') saveProjectState('Evidence saved');
+    if(!project||!['note','completionDate','attachmentRef'].includes(field)) return;
+    const previous=normalizeEvidence(project,key);
+    if(previous[field]===value) return;
+    const record={...previous,[field]:value,updatedAt:new Date().toISOString()};
+    if(!persistEvidence(project,key,record,'Evidence saved')){
+      wrapper.querySelectorAll('[data-evidence-field]').forEach(input=>{
+        input.value=previous[input.dataset.evidenceField]||'';
+      });
+      updateItemUi(wrapper,previous);
+      showFailure(wrapper);
+      return;
+    }
     updateItemUi(wrapper,record);
   }
 
@@ -135,6 +146,7 @@
     const toggle=wrapper.querySelector('.evidence-toggle');
     toggle.querySelector('span').textContent=evidenceSummary(record);
     toggle.classList.toggle('has-evidence',hasEvidence(record));
+    wrapper.querySelector('.evidence-clear').disabled=!selected()||!hasEvidence(record);
     const saveState=wrapper.querySelector('.evidence-save-state');
     saveState.textContent=record.updatedAt?`Last saved ${new Date(record.updatedAt).toLocaleString()}`:'Not saved yet';
   }
@@ -166,7 +178,7 @@
   renderEvidence();
 
   if(typeof projectSelect!=='undefined'&&projectSelect){
-    projectSelect.addEventListener('change',()=>setTimeout(renderEvidence,0));
+    projectSelect.addEventListener('change',renderEvidence);
   }
 
   if(typeof readyChecks!=='undefined'&&readyChecks){
@@ -180,10 +192,12 @@
       if(record.completionDate) return;
       record.completionDate=todayLocal();
       record.updatedAt=new Date().toISOString();
-      project.verifierEvidence=project.verifierEvidence||{};
-      project.verifierEvidence[key]=record;
-      if(typeof saveProjectState==='function') saveProjectState('Checklist and date saved');
+      const persisted=persistEvidence(project,key,record,'Checklist and date saved');
       renderEvidence();
+      if(!persisted){
+        const wrapper=document.querySelector(`.ready-item[data-evidence-key="${key}"]`);
+        if(wrapper) showFailure(wrapper);
+      }
     });
   }
 })();
