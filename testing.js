@@ -81,10 +81,12 @@ function saveProjectState(message='Saved to project'){
     localStorage.setItem(storageKey,JSON.stringify(projectState));
     projectSaveStatus.textContent=`${message} · ${new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}`;
     projectSaveStatus.classList.remove('error');
+    return true;
   }catch(error){
     projectSaveStatus.textContent='Could not save on this device.';
     projectSaveStatus.classList.add('error');
     console.error('Unable to save project storage',error);
+    return false;
   }
 }
 
@@ -154,8 +156,12 @@ function updateReadinessItem(key,checked){
   const readiness=normalizeReadiness(project);
   readiness.items[key]=Boolean(checked);
   readiness.updatedAt=new Date().toISOString();
+  const previous=project.verifierReadiness;
   project.verifierReadiness=readiness;
-  saveProjectState('Handoff checklist saved');
+  if(!saveProjectState('Handoff checklist saved')){
+    if(previous===undefined) delete project.verifierReadiness;
+    else project.verifierReadiness=previous;
+  }
   renderReadiness();
 }
 
@@ -199,8 +205,9 @@ projectSelect.addEventListener('change',()=>{
   projectState.selectedProjectId=projectSelect.value||null;
   requestedFocusHandled=true;
   readyChecks.querySelectorAll('.deep-linked').forEach(label=>label.classList.remove('deep-linked'));
-  saveProjectState('Selected project saved');
+  const persisted=saveProjectState('Selected project saved');
   renderProjectSelect();
+  if(!persisted) projectSaveStatus.textContent='Project selected for this session only. Could not save on this device.';
 });
 
 readyChecks.addEventListener('change',event=>{
@@ -214,10 +221,15 @@ resetReadyBtn.addEventListener('click',()=>{
   const project=selectedProject();
   if(!project) return;
   if(!confirm(`Reset the Ready for Verifier checklist for ${project.name||'this project'}?`)) return;
+  const previous=project.verifierReadiness;
   project.verifierReadiness=emptyReadiness();
   project.verifierReadiness.updatedAt=new Date().toISOString();
-  saveProjectState('Handoff checklist reset');
-  renderProjectSelect();
+  const persisted=saveProjectState('Handoff checklist reset');
+  if(!persisted){
+    if(previous===undefined) delete project.verifierReadiness;
+    else project.verifierReadiness=previous;
+  }
+  renderReadiness();
 });
 
 renderRole('new');
