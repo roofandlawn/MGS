@@ -24,7 +24,8 @@ permissions:
 jobs:
   readiness-evidence:
     name: Two-project evidence isolation and storage failure
-    runs-on: ubuntu-latest
+    # Playwright 1.51 predates Ubuntu 26.04; use a supported runner.
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
