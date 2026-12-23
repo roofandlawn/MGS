@@ -1,6 +1,6 @@
 # MGS private phone beta — deployment and acceptance runbook
 
-Prepared 2026-12-14. Status: code QA passed; hosting and physical iPhone acceptance not performed.
+Prepared 2026-12-14. Status: initial code QA passed; newer candidate evidence QA passed December 22; full same-revision QA, hosting and physical iPhone acceptance pending.
 
 ## 1. Release candidate
 
@@ -11,6 +11,12 @@ Use the exact tested commit `7681f756abe665bb5e5ba9e8bce8321953acdf54` from `fea
 - [Reference browser QA including main correction form staging queue](https://github.com/roofandlawn/MGS/actions/runs/49132134809)
 
 These tests are not technical code-compliance approval. The staging queue test uses synthetic data and does not authorize live synchronization.
+
+### December 23, 2026 — candidate evidence integrity gate
+
+The December 22 correction at `5b1e2778e3335ae603150f7376f02f8a188dbaec` passed [readiness evidence QA run 51110313238](https://github.com/roofandlawn/MGS/actions/runs/51110313238). Job 157828604461 logs explicitly report PASS for Chromium 320px, Chromium 390px, WebKit 320px and WebKit 390px. The synthetic test uses two projects, checks rapid note entry/project switching, simulated localStorage quota denial on edit and deletion, restoration after write failure, and retention after page reload. It does not test actual iOS Safari, offline app launch, or a hosted deployment. The log also reports deprecated Node 20-targeted actions; track separately as CI maintenance.
+
+The newer candidate is **not yet approved for deployment**. The comparison against the original tested commit includes runtime changes to `reference.js`, `testing.js` and `readiness-evidence.js`. Only the evidence workflow result has been confirmed at the newer commit. Before replacing the pinned release candidate above, run package QA, phone browser QA, reference mobile QA, and readiness evidence QA on one identical candidate source revision. Record run links and exact SHA; do not combine results from differing runtime revisions as if they were a full release test. Then build the isolated bundle from that revision and execute the hosted release gate below. Do not deploy the older revision as a substitute for the corrected candidate without explicit review of the evidence-saving defect.
 
 ## 2. Build only the isolated bundle
 
