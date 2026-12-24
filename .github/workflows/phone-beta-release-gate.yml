@@ -1,0 +1,51 @@
+name: MGS phone beta release gate
+on:
+  push:
+    branches: [feature/reference-library-v1]
+    paths:
+      - '.github/workflows/phone-beta-release-gate.yml'
+      - 'docs/phone-beta-release-request.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    uses: ./.github/workflows/phone-beta-package.yml
+  phone_browser:
+    uses: ./.github/workflows/phone-beta-browser.yml
+  reference:
+    uses: ./.github/workflows/reference-mobile-qa.yml
+  evidence:
+    uses: ./.github/workflows/readiness-evidence-qa.yml
+  release_gate:
+    name: Phone beta software gate (all four suites)
+    if: ${{ always() }}
+    needs: [package, phone_browser, reference, evidence]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PACKAGE: ${{ needs.package.result }}
+      PHONE_BROWSER: ${{ needs.phone_browser.result }}
+      REFERENCE: ${{ needs.reference.result }}
+      EVIDENCE: ${{ needs.evidence.result }}
+    steps:
+      - name: Record exact revision and require every suite to pass
+        shell: bash
+        run: |
+          {
+            echo "## Private phone beta software gate"
+            echo "Candidate SHA: `$GITHUB_SHA`"
+            echo "Package: $PACKAGE"
+            echo "Phone browser: $PHONE_BROWSER"
+            echo "Reference: $REFERENCE"
+            echo "Evidence: $EVIDENCE"
+            echo "Software QA only; no deployment or technical approval."
+          } >> "$GITHUB_STEP_SUMMARY"
+          for result in "$PACKAGE" "$PHONE_BROWSER" "$REFERENCE" "$EVIDENCE"; do
+            if [[ "$result" != success ]]; then
+              echo "Release software gate failed: $result"
+              exit 1
+            fi
+          done

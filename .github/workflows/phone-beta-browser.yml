@@ -1,5 +1,6 @@
 name: Phone beta browser QA
 on:
+  workflow_call:
   push:
     branches: [feature/reference-library-v1]
     paths:

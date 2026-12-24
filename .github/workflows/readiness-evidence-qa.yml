@@ -1,6 +1,7 @@
 name: MGS readiness evidence QA
 
 on:
+  workflow_call:
   push:
     branches:
       - feature/reference-library-v1

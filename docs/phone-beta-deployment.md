@@ -18,6 +18,10 @@ The December 22 correction at `5b1e2778e3335ae603150f7376f02f8a188dbaec` passed 
 
 The newer candidate is **not yet approved for deployment**. The comparison against the original tested commit includes runtime changes to `reference.js`, `testing.js` and `readiness-evidence.js`. Only the evidence workflow result has been confirmed at the newer commit. Before replacing the pinned release candidate above, run package QA, phone browser QA, reference mobile QA, and readiness evidence QA on one identical candidate source revision. Record run links and exact SHA; do not combine results from differing runtime revisions as if they were a full release test. Then build the isolated bundle from that revision and execute the hosted release gate below. Do not deploy the older revision as a substitute for the corrected candidate without explicit review of the evidence-saving defect.
 
+### Consolidated software gate — December 24, 2026
+
+The [phone beta release gate](../.github/workflows/phone-beta-release-gate.yml) calls the four existing QA workflows from the same commit and requires all four to return success. Check the aggregate job summary for the candidate SHA and the four outcomes; a skipped, cancelled or failed suite is not a pass. Existing targeted QA triggers are retained. To request another full candidate run on this feature branch, commit a change to `docs/phone-beta-release-request.txt` (a short date/reason is enough), or use manual dispatch if GitHub makes that workflow available. A passing gate applies only to its recorded SHA, not later commits. This is a software gate only; it does not deploy anything or replace the hosted access, physical iPhone or qualified technical approval gates. Do not change the pinned revision until the new full run is confirmed.
+
 ## 2. Build only the isolated bundle
 
 On an authorized machine with Git, Python 3 and Node/npm, clone the repository if needed. From a clean checkout of the tested commit:

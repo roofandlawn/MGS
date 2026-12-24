@@ -1,6 +1,7 @@
 name: MGS reference mobile browser QA
 
 on:
+  workflow_call:
   push:
     branches:
       - feature/reference-library-v1
