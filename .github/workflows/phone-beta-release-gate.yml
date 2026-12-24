@@ -36,7 +36,7 @@ jobs:
         run: |
           {
             echo "## Private phone beta software gate"
-            echo "Candidate SHA: `$GITHUB_SHA`"
+            printf 'Candidate SHA: `%s`\n' "$GITHUB_SHA"
             echo "Package: $PACKAGE"
             echo "Phone browser: $PHONE_BROWSER"
             echo "Reference: $REFERENCE"
