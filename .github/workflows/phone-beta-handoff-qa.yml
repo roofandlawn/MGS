@@ -1,0 +1,49 @@
+name: Phone beta local handoff QA
+on:
+  push:
+    branches: [feature/reference-library-v1]
+    paths:
+      - 'scripts/prepare-phone-beta-handoff.py'
+      - '.github/workflows/phone-beta-handoff-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-handoff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build and verify pinned package without retaining public artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/mgs-handoff"
+          python3 scripts/prepare-phone-beta-handoff.py "$OUT" --source "$GITHUB_WORKSPACE"
+          (cd "$OUT/mgs-phone-beta" && sha256sum -c ../SHA256SUMS.txt --status)
+          python3 - "$OUT" <<'PY'
+          import hashlib, pathlib, sys, zipfile
+          out = pathlib.Path(sys.argv[1])
+          archive = out / "mgs-phone-beta.zip"
+          text = (out / "RELEASE.txt").read_text()
+          assert "6836b253854a8715f6868e1504f7106f0cd57484" in text
+          assert hashlib.sha256(archive.read_bytes()).hexdigest() in text
+          with zipfile.ZipFile(archive) as z:
+              assert z.testzip() is None
+              assert "beta-start.html" in z.namelist()
+              assert "_headers" in z.namelist()
+              assert "RELEASE.txt" not in z.namelist()
+              assert "SHA256SUMS.txt" not in z.namelist()
+          print("Pinned local handoff, directory manifest and ZIP verification passed.")
+          PY
+          if python3 scripts/prepare-phone-beta-handoff.py "$OUT" --source "$GITHUB_WORKSPACE"; then
+            echo "Existing output should have been rejected"
+            exit 1
+          fi
+          echo "Existing output rejected as expected."
+      - name: Remove temporary package (never upload an artifact)
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/mgs-handoff"
