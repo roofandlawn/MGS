@@ -1,6 +1,6 @@
 # MGS private phone beta — deployment and acceptance runbook
 
-Prepared 2026-12-14. Status as of 2026-12-25: consolidated same-revision software QA passed; isolated package handoff, restricted hosting and physical iPhone acceptance pending.
+Prepared 2026-12-14. Status as of 2026-12-26: consolidated same-revision software QA passed; local handoff helper added, its end-to-end check and actual package retention pending; restricted hosting and physical iPhone acceptance pending.
 
 ## 1. Release candidate
 
@@ -50,6 +50,16 @@ python3 scripts/build-phone-beta.py "$OUT/mgs-phone-beta"
 For handoff, record `git rev-parse HEAD` (must equal the pinned SHA), the build output, and a sorted SHA-256 manifest of all files in the generated bundle, stored outside the deploy directory. Retain the manifest privately and compare it after any transfer. No deployable bundle has been retained from CI; the package must be rebuilt and checked before uploading.
 
 Upload only the generated directory, never the repository root. The output includes `beta-start.html`, `_headers`, and the local-only guard. Do not remove the fictional-records warning, enable Supabase, add analytics, or upload configuration, migrations, test scripts, credentials or real records. The output path must be outside the repo and must not already exist.
+
+### December 26 — local handoff helper
+
+The [handoff helper](../scripts/prepare-phone-beta-handoff.py) builds the exact pinned revision in an isolated temporary checkout, checks the local-only guard and package boundaries, verifies each ZIP member against the generated file hashes, and retains the deployment directory, ZIP, SHA256SUMS.txt and RELEASE.txt in a new owner-controlled directory. Run from the feature branch checkout (Python 3.9+ and Git required):
+
+```sh
+python3 scripts/prepare-phone-beta-handoff.py "$HOME/mgs-private-handoff"
+```
+
+The output directory must not already exist. The helper does not deploy or publish artifacts. This repository is public; do not retain the deployment ZIP as an Actions artifact or commit it to GitHub. The handoff helper is new and its end-to-end test is pending. For a protected preview, use the extracted `mgs-phone-beta` directory with Wrangler, not the enclosing handoff directory or the ZIP. Verify the hash manifest after transfers. Follow the access probe below before uploading any application assets.
 
 ## 3. Create a dedicated restricted Cloudflare Pages preview
 
