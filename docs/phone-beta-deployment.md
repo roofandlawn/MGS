@@ -1,6 +1,6 @@
 # MGS private phone beta — deployment and acceptance runbook
 
-Prepared 2026-12-14. Status as of 2026-12-26: consolidated same-revision software QA passed; local handoff helper added, its end-to-end check and actual package retention pending; restricted hosting and physical iPhone acceptance pending.
+Prepared 2026-12-14. Status as of 2026-12-27: consolidated same-revision software QA and local handoff end-to-end QA passed; owner-controlled package retention, restricted hosting and physical iPhone acceptance pending.
 
 ## 1. Release candidate
 
@@ -59,7 +59,23 @@ The [handoff helper](../scripts/prepare-phone-beta-handoff.py) builds the exact 
 python3 scripts/prepare-phone-beta-handoff.py "$HOME/mgs-private-handoff"
 ```
 
-The output directory must not already exist. The helper does not deploy or publish artifacts. This repository is public; do not retain the deployment ZIP as an Actions artifact or commit it to GitHub. The handoff helper is new and its end-to-end test is pending. For a protected preview, use the extracted `mgs-phone-beta` directory with Wrangler, not the enclosing handoff directory or the ZIP. Verify the hash manifest after transfers. Follow the access probe below before uploading any application assets.
+The output directory must not already exist. The helper does not deploy or publish artifacts. This repository is public; do not retain the deployment ZIP as an Actions artifact or commit it to GitHub. The handoff helper passed its end-to-end QA; see the December 27 verification below. For a protected preview, use the extracted `mgs-phone-beta` directory with Wrangler, not the enclosing handoff directory or the ZIP. Verify the hash manifest after transfers. Follow the access probe below before uploading any application assets.
+
+### December 27 — verified packaging and owner handoff
+
+[Handoff QA run 51973106160](https://github.com/roofandlawn/MGS/actions/runs/51973106160), [job 160692300414](https://github.com/roofandlawn/MGS/actions/runs/51973106160/job/160692300414), completed successfully on December 26, 2026. Logs were reviewed December 27. The helper checked out candidate `6836b253854a8715f6868e1504f7106f0cd57484`, generated 71 deployment files, validated the local-only package boundaries, checked the SHA-256 directory manifest and ZIP integrity, confirmed the ZIP hash matched RELEASE.txt, and rejected an attempt to overwrite an existing output. The intentional second-run exception was expected. CI removed the temporary bundle; no public deployable artifact was retained. These results validate the helper, not an actual hosted copy or retained owner copy.
+
+**Owner handoff from a new local checkout (macOS/Linux or Git Bash, with Git and Python 3.9+):**
+
+```sh
+git clone --branch feature/reference-library-v1 --single-branch https://github.com/roofandlawn/MGS.git "$HOME/MGS-beta-tools"
+cd "$HOME/MGS-beta-tools"
+python3 scripts/prepare-phone-beta-handoff.py "$HOME/mgs-private-handoff" --source .
+```
+
+Both destination directories must be new. If the tools checkout already exists, use its current reviewed helper instead; do not delete an existing handoff to rerun. The helper clones the local source and checks out the pinned candidate, not the current feature branch runtime. From the generated handoff, inspect RELEASE.txt (source SHA, QA run, 71 files, ZIP SHA-256); verify every manifest entry before upload or after transfer. On Linux/Git Bash use `(cd "$HOME/mgs-private-handoff/mgs-phone-beta" && sha256sum -c ../SHA256SUMS.txt)`; on macOS use `(cd "$HOME/mgs-private-handoff/mgs-phone-beta" && shasum -a 256 -c ../SHA256SUMS.txt)`. If any entry fails, stop. Preserve the ZIP and manifests privately and deploy only the directory, after the access probe passes.
+
+Next acceptance evidence to retain privately: the owner-generated RELEASE.txt and checksum result; actual Cloudflare project/preview identifiers; authenticated and unauthenticated probe results. Do not place account identifiers, tester emails or login material in this public repository. Cloudflare's current [preview access instructions](https://developers.cloudflare.com/pages/configuration/preview-deployments/) and [Direct Upload instructions](https://developers.cloudflare.com/pages/get-started/direct-upload/) were rechecked on December 27; protection must be enabled explicitly and does not cover the bare production hostname. Do not create a public MGS deployment merely to test the configuration.
 
 ## 3. Create a dedicated restricted Cloudflare Pages preview
 
