@@ -1,0 +1,43 @@
+name: MGS readiness evidence QA
+
+on:
+  workflow_call:
+  push:
+    branches:
+      - feature/reference-library-v1
+    paths:
+      - '**.js'
+      - '**.html'
+      - '**.css'
+      - 'scripts/verify-readiness-evidence.py'
+      - '.github/workflows/readiness-evidence-qa.yml'
+  pull_request:
+    paths:
+      - '**.js'
+      - '**.html'
+      - '**.css'
+      - 'scripts/verify-readiness-evidence.py'
+      - '.github/workflows/readiness-evidence-qa.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  readiness-evidence:
+    name: Two-project evidence isolation and storage failure
+    # Playwright 1.51 predates Ubuntu 26.04; use a supported runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium webkit
+      - name: Run synthetic evidence regression at 320px and 390px
+        run: python scripts/verify-readiness-evidence.py

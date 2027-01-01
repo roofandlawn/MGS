@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MGS | Audit sync staging preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f5;color:#17212b;font:16px/1.45 system-ui,sans-serif}
+main{max-width:600px;margin:auto;padding:16px}h1{font-size:1.4rem;margin:0 0 8px}h2{font-size:1.08rem;margin:0 0 10px}p{margin:8px 0}
+section{background:white;border:1px solid #cbd5df;border-radius:12px;padding:14px;margin:12px 0}
+.notice{border-left:4px solid #9a5a0a;background:#fff9eb}.muted{color:#445464;font-size:.88rem}
+label{display:block;font-weight:600;margin:10px 0}select,button{font:inherit;min-height:44px;border-radius:8px;border:1px solid #8495a6;background:white;color:#17212b;padding:8px 12px}
+select{width:100%}button{cursor:pointer;font-weight:600}button:disabled{opacity:.55;cursor:default}button.primary{background:#164e63;color:white;border-color:#164e63}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.actions button{flex:1 1 140px}
+.counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.count{background:#f1f5f9;border-radius:8px;padding:8px;overflow-wrap:anywhere;font-size:.8rem}.count strong{display:block;font-size:1.4rem}
+ul{padding:0;list-style:none}li{border-top:1px solid #d5dee6;padding:12px 0;overflow-wrap:anywhere}
+.state{font-weight:700}.state[data-state="awaiting-synchronization"]{color:#854d0e}.state[data-state="server-confirmed"]{color:#166534}
+input[type=checkbox]{width:20px;height:20px;vertical-align:middle}a{color:#164e63}
+</style>
+</head>
+<body>
+<main>
+<h1>Area Alarm · Audit synchronization</h1>
+<p class="muted">Mobile workflow prototype / synthetic project only</p>
+<section class="notice">
+<strong>Staging demonstration — no real project data</strong>
+<p>Uses the actual outbox engine with a simulated server. No network submissions or real authentication. Demo receipts do not establish cloud retention, accepted testing or independent ASSE 6030 verification.</p>
+</section>
+<section>
+<h2>QA Level 4 · Sample operating room</h2>
+<label>Simulated account<select id="account"><option value="11111111-1111-4111-8111-111111111111">Demo foreman A</option><option value="55555555-5555-4555-8555-555555555555">Demo foreman B</option></select></label>
+<label><input id="offline" type="checkbox" checked> Simulate no connection</label>
+<div class="actions"><button id="save" class="primary" type="button">Save sample correction</button><button id="sync" type="button">Retry pending notes</button></div>
+<p id="message" role="status" aria-live="polite">Save a sample correction to begin.</p>
+<p class="muted">Only new synthetic notes are staged. Existing app records are not read or uploaded.</p>
+</section>
+<section>
+<h2>Correction sync status</h2>
+<div class="counts">
+<div class="count"><strong id="local">0</strong>Saved locally</div>
+<div class="count"><strong id="pending">0</strong>Awaiting sync</div>
+<div class="count"><strong id="confirmed">0</strong>Demo confirmed</div>
+</div>
+<ul id="records" aria-label="Sample correction records"></ul>
+</section>
+<p class="muted">Browser session storage can be erased. In the real app, a matching authenticated server receipt is required before labeling any note server confirmed. Field work and receipt timestamps are separate.</p>
+</main>
+<script src="../audit-outbox.js"></script>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const project = '22222222-2222-4222-8222-222222222222';
+const alarm = '33333333-3333-4333-8333-333333333333';
+const prefix = 'mgs.synthetic-audit-preview:';
+const storage = {
+  get length(){return Object.keys(sessionStorage).filter(k=>k.startsWith(prefix)).length;},
+  key(i){return Object.keys(sessionStorage).filter(k=>k.startsWith(prefix))[i]?.slice(prefix.length) ?? null;},
+  getItem(k){return sessionStorage.getItem(prefix+k);},
+  setItem(k,v){sessionStorage.setItem(prefix+k,v);}
+};
+const owner = () => $('account').value;
+const labels = {'saved-locally':'Saved locally','awaiting-synchronization':'Awaiting synchronization','server-confirmed':'Demo server confirmed'};
+let busy = false;
+const q = window.MGSAuditOutbox.makeAuditOutbox({
+  storage, getUserId:async()=>owner(), newId:()=>crypto.randomUUID(),
+  rpc:async(name,p)=>{
+    if(name!=='mgs_append_alarm_correction')throw Error('Unexpected demo request');
+    if($('offline').checked)throw Error('Simulated connection unavailable');
+    const actor = owner(), key = 'receipt:'+actor+':'+p.p_event_id;
+    const existing = storage.getItem(key);
+    if(existing)return {data:JSON.parse(existing)};
+    const row = {kind:'area-alarm-correction',alarm_type:'Area alarm',project_id:p.p_project_id,event_id:p.p_event_id,alarm_id:p.p_alarm_id,actor_user_id:actor,issue_key:p.p_issue_key,note:p.p_note,recheck_status:p.p_recheck_status,client_observed_at:p.p_client_observed_at,recorded_at:new Date().toISOString()};
+    storage.setItem(key,JSON.stringify(row));
+    return {data:row};
+  }
+});
+function say(s){$('message').textContent=s;}
+function node(tag,text,cls){const el=document.createElement(tag);el.textContent=text;if(cls)el.className=cls;return el;}
+function render(){
+  const items=q.list(owner(),project);
+  $('local').textContent=items.filter(x=>x.status==='saved-locally').length;
+  $('pending').textContent=items.filter(x=>x.status==='awaiting-synchronization').length;
+  $('confirmed').textContent=items.filter(x=>x.status==='server-confirmed').length;
+  $('save').disabled=busy;$('account').disabled=busy;$('offline').disabled=busy;
+  $('sync').disabled=busy||!items.some(x=>x.status==='awaiting-synchronization');
+  const list=$('records');list.replaceChildren();
+  if(!items.length)list.append(node('li','No sample corrections for this account.','muted'));
+  for(const item of items){
+    const li=node('li','');const p=item.params;const status=node('div',labels[item.status],'state');status.dataset.state=item.status;
+    li.append(status,node('p',p.p_note),node('p','Field time (UTC): '+p.p_client_observed_at,'muted'),node('p','Event: '+p.p_event_id,'muted'));
+    if(item.receipt)li.append(node('p','Simulated receipt time (UTC): '+item.receipt.recorded_at,'muted'));
+    if(item.status==='saved-locally'){
+      const b=node('button','Queue this note');b.type='button';b.disabled=busy;
+      b.addEventListener('click',()=>attempt(()=>{q.queue(owner(),project,p.p_event_id);say('Sample note queued. Retry when connected.');}));
+      li.append(b);
+    }
+    list.append(li);
+  }
+}
+function attempt(fn){try{fn();render();}catch{say('Demo storage or input error. No confirmation can be claimed.');}}
+$('save').addEventListener('click',()=>attempt(()=>{
+  q.stage({ownerUserId:owner(),projectId:project,alarmId:alarm,issueKey:'qa:oxygen-link',note:'Synthetic oxygen functional-test link correction; recheck pending.',recheckStatus:'awaiting-recheck'});
+  say('Sample correction saved in this browser session.');
+}));
+$('account').addEventListener('change',()=>attempt(()=>say('Showing only the selected simulated account.')));
+$('offline').addEventListener('change',()=>say($('offline').checked?'Connection simulation is offline.':'Connection simulation is online. Tap Retry pending notes.'));
+$('sync').addEventListener('click',async()=>{
+  if(busy)return;
+  busy=true;
+  let confirmed=0,failed=0;
+  try{
+    render();const account=owner();
+    for(const item of q.list(account,project)){
+      if(item.status!=='awaiting-synchronization')continue;
+      try{const result=await q.syncOne(account,project,item.params.p_event_id);
+        if(result?.status==='server-confirmed')confirmed++;else failed++;
+      }catch{failed++;}
+    }
+    say(confirmed+' demo receipt(s) confirmed. '+failed+' still pending; retry without creating a new note.');
+  }catch{say('Unable to read demo storage. No confirmation can be claimed.');}
+  finally{busy=false;attempt(()=>{});}
+});
+attempt(()=>{});
+})();
+</script>
+</body>
+</html>
